@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "App to select or take photo and then upload it to an http server"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "App to select or take photo and then upload it to an http server"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "PhotoAndUpload"
+    }
+  ]
+}
