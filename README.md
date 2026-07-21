@@ -1,4 +1,4 @@
-# 机器人拍照与图片上传（HarmonyOS 应用）
+# 机器人拍照与图片上传
 
 本分支提供一个运行在华为鸿蒙设备上的图片选择与上传应用，面向机器人携带手机或其他 HarmonyOS 终端完成现场拍照、选图，并把照片交给后端视觉、识别或存档服务的场景。
 
@@ -14,6 +14,27 @@
 - 将图片文件读入内存，并通过 HTTP POST 发送原始图片字节。
 - 上传期间显示加载遮罩，并暂时禁用上传和 Endpoint 设置按钮，避免重复操作。
 - 通过 Toast 提示 Endpoint、图片读取和网络请求错误。
+
+## 照片访问的隐私与安全
+
+`PhotoPickerComponent` 使用系统提供的照片选择能力。根据 OpenHarmony 官方 API 文档，应用无需申请整个图库的读取权限；只有用户在 Picker 中主动勾选的图片或视频 URI 才会获得面向该应用的只读授权，应用随后才能读取对应内容。未被用户选中的媒体不会因此向应用开放；在 `onItemClicked` 中不接受勾选时，URI 不授权。
+
+从应用沙箱的权限视角，可以把它理解为“只有用户明确选择的 URI 才进入应用可访问范围”，但这不代表系统会把整个图库或选中文件物理复制到应用私有目录。当前代码收到选中 URI 后，通过 `fileIo.openSync(uri, READ_ONLY)` 读取图片，再将字节放入内存用于上传：
+
+```text
+系统图库（应用无全库读取权限）
+        │
+        │ 用户主动勾选一张图片
+        ▼
+系统向本应用授予该 URI 的只读访问
+        │
+        ├─ 未选中的其他照片：应用不可据此读取
+        └─ 已选中的照片：用户点击“上传”后才读取并发送
+```
+
+本工程的 `module.json5` 只声明了网络权限 `ohos.permission.INTERNET`，没有声明图库全库读取权限；`maxSelectNumber = 1` 还把一次授权和上传的范围限制为一张图片。
+
+官方资料：[PhotoPickerComponent API](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-media-library-kit/ohos-file-PhotoPickerComponent.md)。
 
 ## 工作流程
 
@@ -105,11 +126,40 @@ ohos.permission.INTERNET
 
 ## Endpoint 配置建议
 
+### 基本配置
+
 - Endpoint 必须包含协议、主机、端口和实际接收路径，例如 `https://photo.example.com/api/upload`。
 - 使用局域网 IP 时，先确认 HarmonyOS 设备与服务器网络互通，且服务监听的不是仅本机可见的 `127.0.0.1`。
 - 服务端应限制请求体大小，并校验收到的数据确实是允许的图片格式。
 - 生产环境建议使用 HTTPS，并在应用和接收端扩展鉴权、设备标识、任务编号、时间戳及完整性校验。
 - Endpoint 会通过 Preferences 持久化；修改后需要在对话框中点击“确定”才会保存。
+
+### 使用仓库自带的 FastAPI 示例
+
+仓库的 [`server-example/`](server-example/README.md) 提供了一个与当前原始图片 Body 协议兼容的 FastAPI Endpoint，并使用 `pyproject.toml`、`uv.lock` 和 uv 管理环境。
+
+在电脑上启动服务：
+
+```bash
+cd server-example
+uv sync
+uv run fastapi run main.py --host 0.0.0.0 --port 8000
+```
+
+验证服务：
+
+```bash
+curl http://127.0.0.1:8000/health
+curl --data-binary @test.jpg http://127.0.0.1:8000/upload
+```
+
+然后在 HarmonyOS 应用中设置电脑的局域网地址，例如：
+
+```text
+http://192.168.1.100:8000/upload
+```
+
+请替换为 HarmonyOS 设备能够访问的电脑 IP。手机或模拟器中的 `127.0.0.1` 指向设备自身，通常不能用于访问电脑。示例服务默认把图片保存到 `server-example/uploads/`，单张上限为 20 MiB；支持的格式、环境变量和安全注意事项见[示例服务说明](server-example/README.md)。
 
 ## 与 `native-server` 分支的关系
 
@@ -119,14 +169,6 @@ ohos.permission.INTERNET
 | --- | --- | --- | --- |
 | `main` | HarmonyOS 图片选择与上传应用 | 设备向图片接收服务发送照片 | 向用户配置的 URL 发送 POST 原始图片字节 |
 | `native-server` | HarmonyOS/OpenHarmony 设备侧拍照触发服务 | 控制端向设备发送拍照命令 | 接收 `GET /trigger`，不接收图片内容 |
-
-因此，不能直接把 `main` 的 Endpoint 配置成 `http://<设备IP>:8888/trigger`。如果需要形成“远程触发拍照后自动上传”的完整链路，还需要新增任务关联、照片发现和上传协议；当前仓库未实现这部分集成。
-
-查看原生服务分支：
-
-```bash
-git switch native-server
-```
 
 ## 已知限制与安全建议
 
@@ -154,12 +196,41 @@ git switch native-server
 
 ### 提示 HTTP 请求失败
 
-按以下顺序检查：
+当前代码会捕获 `http.request()` 抛出的 `BusinessError`，并直接在前端 Toast 中显示：
 
-1. HarmonyOS 设备能否访问 Endpoint 的主机和端口。
-2. 接收服务是否已经启动并监听外部网卡。
-3. 防火墙、代理、DNS 和 TLS 证书是否正常。
-4. DevEco Studio 日志中 `HTTP request failed` 后的系统错误码。
+```text
+HTTP request failed due to error code: <错误码>
+```
+
+下表列出本上传场景中较常见的 NetworkKit 错误码：
+
+| 前端错误码 | 官方含义 | 本项目中的常见原因与排查 |
+| --- | --- | --- |
+| `201` | Permission denied | 应用包未声明或未正确应用 `ohos.permission.INTERNET`；确认 `module.json5` 后重新构建、安装 |
+| `401` | Parameter error | `http.request()` 参数不合法；这不是服务端返回的 HTTP 401 |
+| `2300001` | Unsupported protocol | Endpoint 协议不受支持；本应用只接受 `http://` 或 `https://` 前缀 |
+| `2300003` | Invalid URL format or missing URL | URL 缺失或格式仍不合法，例如主机、端口或转义错误 |
+| `2300005` | Failed to resolve the proxy name | 系统代理地址错误或代理 DNS 解析失败 |
+| `2300006` | Failed to resolve the host name | 域名写错、DNS 不可用或设备当前没有可用网络 |
+| `2300007` | Failed to connect to the server | 服务未启动、IP/端口错误、防火墙阻断或路由不可达 |
+| `2300008` | Invalid server response | Endpoint 返回的内容不是合法 HTTP 响应 |
+| `2300025` | Upload failed | 上传过程中网络中断、服务端拒绝或数据过大 |
+| `2300027` | Out of memory | HTTP 请求处理期间内存不足；当前实现会把图片完整读入内存，大图会增加风险，可尝试较小图片 |
+| `2300028` | Operation timeout | TCP 建连或读写超时；检查网络质量和服务响应耗时 |
+| `2300052` | The server returned nothing | 对端接受连接后直接关闭，没有返回响应头或数据 |
+| `2300055` | Failed to send data to the peer | 上传发送阶段断网、连接被重置或对端提前关闭 |
+| `2300056` | Failed to receive data from the peer | 等待响应时断网、连接被重置或响应不完整 |
+| `2300058` | Local SSL certificate error | 使用 HTTPS 时，本地客户端证书格式或配置错误 |
+| `2300060` | SSL peer certificate or SSH remote key was not OK | HTTPS 服务端证书过期、主机名不匹配或不受信任 |
+| `2300061` | Unrecognized or bad HTTP Content or Transfer-Encoding | 服务端响应的 HTTP 编码或传输编码不受支持 |
+| `2300094` | Authentication function returned an error | HTTP/TLS 身份认证失败，检查认证字段和服务端配置 |
+| `2300999` | Unknown other error | 未分类错误；结合系统日志、抓包和服务端日志继续定位 |
+
+“无网络”没有唯一错误码：如果失败发生在 DNS、建连、发送、接收或等待阶段，可能分别显示 `2300006`、`2300007`、`2300055`、`2300056` 或 `2300028`。
+
+以上是 `BusinessError.code`，与服务端返回的 HTTP 状态码不是同一概念。`http.request()` 成功返回时，服务端状态位于 `HttpResponse.responseCode`；当前代码没有读取它，因此服务端 HTTP 400、401、413 或 500 等响应不会由现有逻辑显示为上述 Toast。排查时仍需同时查看 Endpoint 的访问日志和响应状态。
+
+官方资料：[HTTP 请求 API 与错误码列表](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-network-kit/js-apis-http.md)、[HTTP 错误码处理说明](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-network-kit/errorcode-net-http.md)。
 
 ### 接收端没有取得上传文件
 
@@ -182,5 +253,10 @@ git switch native-server
 │       ├── module.json5                       # 模块、设备类型和网络权限
 │       └── resources/                         # 页面资源
 ├── build-profile.json5                        # 产品、SDK 和签名构建配置
-└── oh-package.json5                           # 工程依赖配置
+├── oh-package.json5                           # HarmonyOS 工程依赖配置
+└── server-example/                            # uv 管理的 FastAPI 图片接收 Endpoint
+    ├── main.py                                # 健康检查、图片校验和落盘逻辑
+    ├── pyproject.toml                         # Python 项目与依赖声明
+    ├── uv.lock                                # uv 依赖锁文件
+    └── tests/test_main.py                     # Endpoint 自动化测试
 ```
