@@ -92,7 +92,7 @@ Expected: 提交成功，工作区干净。
 - Consumes: `GET /trigger`、端口 `8888`、`/bin/uinput` 拍照序列、文件锁和日志行为。
 - Produces: 一份说明交叉编译、部署、HTTP 调用、固定设备参数、风险和排障的根目录文档。
 
-- [ ] **Step 1: 切换分支并核对服务事实**
+- [x] **Step 1: 切换分支并核对服务事实**
 
 Run:
 
@@ -103,7 +103,7 @@ rg -n "LISTEN_PORT|LOCK_PATH|LOG_PATH|CAMERA_DIR|UINPUT_PATH|run_uinput|sleep\(|
 
 Expected: 确认端口 `8888`、固定路径、触控坐标、按键 `17`、等待时间、仅支持 GET `/trigger` 及 `200/400/404/405/500` 响应。
 
-- [ ] **Step 2: 创建原生服务 README**
+- [x] **Step 2: 创建原生服务 README**
 
 Create `README.md` with these exact sections and facts:
 
@@ -125,7 +125,7 @@ Create `README.md` with these exact sections and facts:
 
 内容必须包含：端口 `8888`、GET `/trigger`、异步 worker、`flock` 防并发、相机目录清理、触控坐标和等待时间、CMake 交叉编译命令、HDC 部署示例、所有响应状态、固定文件路径、运行权限、删除警告、重新标定要求、无认证/TLS 风险和排障方法。
 
-- [ ] **Step 3: 校验 README 内容和 Markdown**
+- [x] **Step 3: 校验 README 内容和 Markdown**
 
 Run:
 
@@ -136,7 +136,7 @@ git diff --check
 
 Expected: 所有关键事实和风险均能检索到，`git diff --check` 无输出且退出码为 `0`。
 
-- [ ] **Step 4: 提交 `native-server` 文档**
+- [x] **Step 4: 提交 `native-server` 文档**
 
 ```bash
 git add README.md
@@ -155,7 +155,7 @@ Expected: 提交成功，工作区干净。
 - Consumes: 两个分支已提交的 README。
 - Produces: 分支提交状态、文档存在性和交互协议一致性的最终证据。
 
-- [ ] **Step 1: 检查两个分支文档和提交**
+- [x] **Step 1: 检查两个分支文档和提交**
 
 Run:
 
@@ -169,7 +169,7 @@ git status --short --branch
 
 Expected: 两个 `git show` 命令成功；两个分支各含对应文档提交；当前 `native-server` 工作区干净。
 
-- [ ] **Step 2: 交叉检查协议说明**
+- [x] **Step 2: 交叉检查协议说明**
 
 Run:
 
